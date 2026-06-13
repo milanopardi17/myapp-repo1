@@ -27,10 +27,13 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=4001
 RUN addgroup --system app && adduser --system --ingroup app app
-COPY --from=deps /app/node_modules ./node_modules
+## Instead of copying node_modules from a prior stage (which can fail on some builders),
+## install production dependencies directly in the runner stage. This is slower but
+## more reliable across different build environments.
+COPY package.json package-lock.json prisma.config.ts ./
+RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev; fi
 COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build /app/dist ./dist
-COPY package.json package-lock.json prisma.config.ts ./
 COPY prisma ./prisma
 COPY server ./server
 COPY public ./public
