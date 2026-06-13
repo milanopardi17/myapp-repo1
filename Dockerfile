@@ -8,9 +8,12 @@ RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit
 
 FROM node:22-bullseye-slim AS build
 WORKDIR /app
-# Build-time args for Prisma (required but not used at build)
+# Build-time args for Prisma (provide defaults so Prisma won't crash during build)
 ARG DATABASE_URL=""
 ARG DIRECT_URL=""
+# Expose build-time args as environment variables so prisma.config.ts can read them
+ENV DATABASE_URL=${DATABASE_URL}
+ENV DIRECT_URL=${DIRECT_URL}
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
 # Skip postinstall to avoid Prisma generation at build time
