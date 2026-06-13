@@ -2,9 +2,9 @@
 
 FROM node:22-bullseye-slim AS deps
 WORKDIR /app
-# Build-time args for Prisma (provide defaults so Prisma won't crash during build)
-ARG DATABASE_URL=""
-ARG DIRECT_URL=""
+# Build-time args for Prisma (provide a valid fallback when service env isn't available)
+ARG DATABASE_URL="postgresql://user:password@localhost:5432/db?schema=public"
+ARG DIRECT_URL="postgresql://user:password@localhost:5432/db"
 # Expose build-time args as environment variables so prisma.config.ts can read them
 ENV DATABASE_URL=${DATABASE_URL}
 ENV DIRECT_URL=${DIRECT_URL}
@@ -14,9 +14,9 @@ RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit
 
 FROM node:22-bullseye-slim AS build
 WORKDIR /app
-# Build-time args for Prisma (provide defaults so Prisma won't crash during build)
-ARG DATABASE_URL=""
-ARG DIRECT_URL=""
+# Build-time args for Prisma (provide a valid fallback when service env isn't available)
+ARG DATABASE_URL="postgresql://user:password@localhost:5432/db?schema=public"
+ARG DIRECT_URL="postgresql://user:password@localhost:5432/db"
 # Expose build-time args as environment variables so prisma.config.ts can read them
 ENV DATABASE_URL=${DATABASE_URL}
 ENV DIRECT_URL=${DIRECT_URL}
@@ -25,11 +25,20 @@ COPY prisma ./prisma
 # Skip postinstall to avoid Prisma generation at build time
 RUN if [ -f package-lock.json ]; then npm ci --ignore-scripts; else npm install --ignore-scripts; fi
 COPY . .
-# Skip Prisma generate during build; it will run at runtime
-RUN npm run build
+# Run Prisma generate if schema is present; fallback URL prevents PrismaConfigEnvError.
+RUN if [ -f ./prisma/schema.prisma ]; then \
+      npx prisma generate --schema=./prisma/schema.prisma; \
+    else \
+      echo 'Skipping Prisma generate: prisma/schema.prisma not found'; \
+    fi && npm run build
 
 FROM node:22-bullseye-slim AS runner
 WORKDIR /app
+ARG DATABASE_URL="postgresql://user:password@localhost:5432/db?schema=public"
+ARG DIRECT_URL="postgresql://user:password@localhost:5432/db"
+# Carry build-time defaults through as image ENV defaults (can be overridden at runtime)
+ENV DATABASE_URL=${DATABASE_URL}
+ENV DIRECT_URL=${DIRECT_URL}
 ENV NODE_ENV=production
 ENV PORT=4001
 RUN addgroup --system app && adduser --system --ingroup app app
